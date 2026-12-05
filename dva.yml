@@ -1,0 +1,23 @@
+ci:
+  profiles:
+    check:
+      description: Formatting, vet, lint, and Go tests
+      timeout: 15m
+      steps:
+        - name: format
+          run: make fmt-check
+        - name: vet
+          run: make vet
+          depends_on: [format]
+        - name: lint
+          run: make lint
+          depends_on: [vet]
+        - name: test
+          run: make test
+          depends_on: [lint]
+    github-test:
+      description: GitHub Actions Go tests
+      timeout: 15m
+      steps:
+        - name: test
+          run: make test

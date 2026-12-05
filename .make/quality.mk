@@ -2,12 +2,16 @@
 
 ##@ Code Quality
 
-.PHONY: fmt lint vet validate
+.PHONY: fmt fmt-check lint vet validate
 
 fmt: ## Format code
 	@echo "Formatting code..."
 	$(GOFMT) ./...
 	@echo "✅ Formatted"
+
+fmt-check: ## Check formatting without rewriting source files
+	@files="$$(gofmt -l .)" || exit 1; \
+	if [ -n "$$files" ]; then echo "Code is not formatted. Run: make fmt"; printf '%s\n' "$$files"; exit 1; fi
 
 vet: ## Run go vet
 	@echo "Running go vet..."
@@ -23,5 +27,6 @@ lint: ## Run linter
 		exit 1; \
 	fi
 
-validate: fmt vet lint test ## Run all quality checks
+validate: ## Run all quality checks with DVA
+	dva ci check
 	@echo "✅ All quality checks passed"
