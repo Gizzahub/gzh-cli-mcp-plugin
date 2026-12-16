@@ -23,6 +23,10 @@ This file provides guidance to Claude Code when working with code in this reposi
 
 ---
 
+Use [the CI declaration](dva.yml) and `dva ci --list --json` to choose a gate.
+Follow `quality:verification-workflow` for evidence. The optional `dva ci context`
+profile requires CE and checks resolved documentation references locally.
+
 ## Quick Start (30s scan)
 
 **Binary**: `mcp-plugin` (MCP Plugin Management CLI)
