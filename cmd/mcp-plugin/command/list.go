@@ -4,7 +4,9 @@
 package command
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 
 	"github.com/gizzahub/gzh-cli-core/cli"
 	"github.com/gizzahub/gzh-cli-mcp-plugin/pkg/config"
@@ -82,6 +84,20 @@ func runList(cmd *cobra.Command, options cli.OutputOptions, listEnabledOnly bool
 // A server's URL, arguments and headers can contain credentials. Only expose
 // the fields required to identify and inspect the server in machine output.
 func printServers(cmd *cobra.Command, options cli.OutputOptions, servers []config.MCPServer) error {
+	// Order a copy before truncation. Config readers iterate maps.
+	servers = slices.Clone(servers)
+	slices.SortFunc(servers, func(a, b config.MCPServer) int {
+		if n := cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Source, b.Source), cmp.Compare(a.Type, b.Type)); n != 0 {
+			return n
+		}
+		if a.Enabled == b.Enabled {
+			return 0
+		}
+		if a.Enabled {
+			return -1
+		}
+		return 1
+	})
 	rows := make([]map[string]any, 0, len(servers))
 	for _, server := range servers {
 		row := map[string]any{fieldName: server.Name, statusEnabled: server.Enabled, fieldType: server.Type}

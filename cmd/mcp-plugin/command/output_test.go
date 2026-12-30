@@ -3,6 +3,8 @@ package command
 import (
 	"bytes"
 	"encoding/json"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -90,5 +92,28 @@ func TestListReport(t *testing.T) {
 		if strings.Contains(out.String(), "private") || (doc.Omitted == 1) != summary {
 			t.Fatalf("invalid projection: %q", out.String())
 		}
+	}
+}
+
+func TestListSummaryOrder(t *testing.T) {
+	servers := []config.MCPServer{{Name: "z"}, {Name: "a"}}
+	var previous any
+	for _, compact := range []bool{false, true} {
+		var out bytes.Buffer
+		cmd := newListCmd()
+		cmd.SetOut(&out)
+		options := cli.OutputOptions{Format: "json", Summary: true, MaxRows: 1, Compact: compact}
+		if err := printServers(cmd, options, servers); err != nil {
+			t.Fatal(err)
+		}
+		var doc any
+		if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+			t.Fatal(err)
+		}
+		if compact && !reflect.DeepEqual(doc, previous) {
+			t.Fatalf("different projections: %v and %v", doc, previous)
+		}
+		previous = doc
+		slices.Reverse(servers)
 	}
 }
