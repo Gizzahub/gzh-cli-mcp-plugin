@@ -6,16 +6,29 @@ package command
 import (
 	"fmt"
 
+	"github.com/gizzahub/gzh-cli-core/cli"
 	"github.com/gizzahub/gzh-cli-mcp-plugin/internal/version"
 	"github.com/spf13/cobra"
 )
 
 func newVersionCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "version",
+	var output cli.OutputV2Flags
+	cmd := &cobra.Command{
+		Use:   fieldVersion,
 		Short: "Show version information",
-		Run: func(cmd *cobra.Command, args []string) {
-			fmt.Printf("mcp-plugin version %s\n", version.Version)
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			options, err := output.Resolve()
+			if err != nil {
+				return err
+			}
+			if options.Format == outputText {
+				_, err = fmt.Fprintf(cmd.OutOrStdout(), "mcp-plugin version %s\n", version.Version)
+				return err
+			}
+			return printDocument(cmd, options, map[string]string{fieldVersion: version.Version})
 		},
 	}
+	cli.AddOutputV2Flags(cmd, &output)
+	return cmd
 }

@@ -10,8 +10,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var removeForce bool
-
 func newRemoveCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "remove <name>",
@@ -32,9 +30,9 @@ Examples:
 		RunE: runRemove,
 	}
 
-	cmd.Flags().BoolVarP(&removeForce, "force", "f", false, "Skip confirmation")
+	cmd.Flags().Bool("force", false, "Skip confirmation")
 
-	return cmd
+	return textCommand(cmd)
 }
 
 func runRemove(cmd *cobra.Command, args []string) error {

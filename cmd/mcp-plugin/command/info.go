@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/gizzahub/gzh-cli-core/cli"
 	"github.com/gizzahub/gzh-cli-mcp-plugin/pkg/infrastructure/npm"
 	"github.com/spf13/cobra"
 )
 
 func newInfoCmd() *cobra.Command {
+	var output cli.OutputV2Flags
 	cmd := &cobra.Command{
 		Use:   "info <package>",
 		Short: "Show information about an MCP package",
@@ -28,21 +30,39 @@ Examples:
   mcp-plugin info @playwright/mcp`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runInfo(args[0])
+			options, err := output.Resolve()
+			if err != nil {
+				return err
+			}
+			return runInfo(cmd, options, args[0])
 		},
 	}
 
+	cli.AddOutputV2Flags(cmd, &output)
 	return cmd
 }
 
-func runInfo(packageName string) error {
+func runInfo(cmd *cobra.Command, options cli.OutputOptions, packageName string) error {
 	client := npm.NewClient()
 
-	fmt.Printf("Fetching information for '%s'...\n\n", packageName)
+	if options.Format == outputText {
+		fmt.Printf("Fetching information for '%s'...\n\n", packageName)
+	}
 
 	pkg, err := client.GetPackage(packageName)
 	if err != nil {
 		return fmt.Errorf("failed to get package info: %w", err)
+	}
+
+	if options.Format != outputText {
+		report := map[string]any{fieldName: pkg.Name, fieldVersion: pkg.LatestVersion(), "versions": len(pkg.Versions)}
+		if !options.Summary {
+			report["license"] = pkg.License
+			report["description"] = pkg.Description
+			report["homepage"] = pkg.Homepage
+			report["repository"] = pkg.Repository.URL
+		}
+		return printDocument(cmd, options, report)
 	}
 
 	// Package name

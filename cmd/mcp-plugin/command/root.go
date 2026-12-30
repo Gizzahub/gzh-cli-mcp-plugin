@@ -5,13 +5,17 @@
 package command
 
 import (
+	"fmt"
+
+	"github.com/gizzahub/gzh-cli-core/cli"
 	"github.com/spf13/cobra"
 )
 
-var rootCmd = &cobra.Command{
-	Use:   "mcp-plugin",
-	Short: "MCP Plugin Manager for Claude Code",
-	Long: `MCP Plugin Manager - Manage MCP (Model Context Protocol) servers.
+func newRootCommand() *cobra.Command {
+	rootCmd := &cobra.Command{
+		Use:   "mcp-plugin",
+		Short: "MCP Plugin Manager for Claude Code",
+		Long: `MCP Plugin Manager - Manage MCP (Model Context Protocol) servers.
 
 This tool helps manage MCP servers used by Claude Code and similar AI tools.
 It provides commands to list, enable, disable, and configure MCP servers.
@@ -31,16 +35,18 @@ Examples:
 
   # Disable a server
   mcp-plugin disable context7`,
-	SilenceUsage:  true,
-	SilenceErrors: true,
-}
+		SilenceUsage:  true,
+		SilenceErrors: true,
+	}
 
-// Execute runs the root command.
-func Execute() error {
-	return rootCmd.Execute()
-}
-
-func init() {
+	var diagnostics cli.GlobalFlags
+	cli.AddGlobalV2Flags(rootCmd, &diagnostics)
+	cli.DeclareTextOutput(rootCmd)
+	rootCmd.PersistentPreRun = func(cmd *cobra.Command, _ []string) {
+		if diagnostics.Verbose || diagnostics.Debug {
+			cmd.PrintErrln(cmd.CommandPath())
+		}
+	}
 	rootCmd.AddCommand(newListCmd())
 	rootCmd.AddCommand(newConfigCmd())
 	rootCmd.AddCommand(newVersionCmd())
@@ -52,4 +58,15 @@ func init() {
 	rootCmd.AddCommand(newInfoCmd())
 	rootCmd.AddCommand(newServerCmd())
 	rootCmd.AddCommand(newUpdateCmd())
+	cli.DeclareCobraBuiltins(rootCmd)
+	return rootCmd
+}
+
+// Execute runs the validated command tree.
+func Execute() error {
+	root := newRootCommand()
+	if err := cli.ValidateOutputTree(root); err != nil {
+		return fmt.Errorf("validate output policy: %w", err)
+	}
+	return root.Execute()
 }

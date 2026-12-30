@@ -59,7 +59,7 @@ Examples:
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Show what would be updated without making changes")
 	cmd.Flags().BoolVar(&force, "force", false, "Force update even if already at latest version")
 
-	return cmd
+	return textCommand(cmd)
 }
 
 // ServerUpdate represents an update check result.

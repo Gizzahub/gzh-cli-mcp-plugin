@@ -6,26 +6,35 @@ package command
 import (
 	"fmt"
 
+	"github.com/gizzahub/gzh-cli-core/cli"
 	"github.com/gizzahub/gzh-cli-mcp-plugin/pkg/config"
 	"github.com/spf13/cobra"
 )
 
-var listEnabledOnly bool
-
 func newListCmd() *cobra.Command {
+	var listEnabledOnly bool
+	output := cli.OutputV2Flags{DefaultRows: 20}
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List MCP servers",
 		Long:  `List all configured MCP servers from Claude Code configuration.`,
-		RunE:  runList,
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			options, err := output.Resolve()
+			if err != nil {
+				return err
+			}
+			return runList(cmd, options, listEnabledOnly)
+		},
 	}
 
-	cmd.Flags().BoolVar(&listEnabledOnly, "enabled", false, "Show only enabled servers")
+	cmd.Flags().BoolVar(&listEnabledOnly, statusEnabled, false, "Show only enabled servers")
 
+	cli.AddOutputV2Flags(cmd, &output)
 	return cmd
 }
 
-func runList(cmd *cobra.Command, args []string) error {
+func runList(cmd *cobra.Command, options cli.OutputOptions, listEnabledOnly bool) error {
 	reader := config.NewReader()
 
 	servers, err := reader.ListMCPServers()
@@ -33,33 +42,57 @@ func runList(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("failed to list MCP servers: %w", err)
 	}
 
+	filtered := make([]config.MCPServer, 0, len(servers))
+	for _, server := range servers {
+		if !listEnabledOnly || server.Enabled {
+			filtered = append(filtered, server)
+		}
+	}
+	servers = filtered
+	if options.Format != outputText {
+		return printServers(cmd, options, servers)
+	}
 	if len(servers) == 0 {
-		fmt.Println("No MCP servers found.")
+		fmt.Fprintln(cmd.OutOrStdout(), "No MCP servers found.")
 		return nil
 	}
 
-	fmt.Printf("Found %d MCP server(s):\n\n", len(servers))
+	fmt.Fprintf(cmd.OutOrStdout(), "Found %d MCP server(s):\n\n", len(servers))
 
 	for _, server := range servers {
-		if listEnabledOnly && !server.Enabled {
-			continue
-		}
-
 		status := statusDisabled
 		if server.Enabled {
 			status = statusEnabled
 		}
 
-		fmt.Printf("  %s (%s)\n", server.Name, status)
-		fmt.Printf("    Type: %s\n", server.Type)
+		fmt.Fprintf(cmd.OutOrStdout(), "  %s (%s)\n", server.Name, status)
+		fmt.Fprintf(cmd.OutOrStdout(), "    Type: %s\n", server.Type)
 		if server.URL != "" {
-			fmt.Printf("    URL: %s\n", server.URL)
+			fmt.Fprintf(cmd.OutOrStdout(), "    URL: %s\n", server.URL)
 		}
 		if server.Command != "" {
-			fmt.Printf("    Command: %s %v\n", server.Command, server.Args)
+			fmt.Fprintf(cmd.OutOrStdout(), "    Command: %s %v\n", server.Command, server.Args)
 		}
-		fmt.Println()
+		fmt.Fprintln(cmd.OutOrStdout())
 	}
 
 	return nil
+}
+
+// A server's URL, arguments and headers can contain credentials. Only expose
+// the fields required to identify and inspect the server in machine output.
+func printServers(cmd *cobra.Command, options cli.OutputOptions, servers []config.MCPServer) error {
+	rows := make([]map[string]any, 0, len(servers))
+	for _, server := range servers {
+		row := map[string]any{fieldName: server.Name, statusEnabled: server.Enabled, fieldType: server.Type}
+		if !options.Summary {
+			row["source"] = server.Source
+		}
+		rows = append(rows, row)
+	}
+	total := len(rows)
+	if options.MaxRows > 0 && total > options.MaxRows {
+		rows = rows[:options.MaxRows]
+	}
+	return printDocument(cmd, options, map[string]any{fieldTotal: total, "omitted": total - len(rows), "servers": rows})
 }

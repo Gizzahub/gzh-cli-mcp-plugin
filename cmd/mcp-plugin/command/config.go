@@ -9,6 +9,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/gizzahub/gzh-cli-core/cli"
 	"github.com/gizzahub/gzh-cli-mcp-plugin/pkg/config"
 	"github.com/spf13/cobra"
 )
@@ -29,14 +30,20 @@ func newConfigCmd() *cobra.Command {
 	cmd.AddCommand(newConfigImportCmd())
 	cmd.AddCommand(newConfigValidateCmd())
 
-	return cmd
+	return textCommand(cmd)
 }
 
 func newConfigShowCmd() *cobra.Command {
-	return &cobra.Command{
+	var output cli.OutputV2Flags
+	cmd := &cobra.Command{
 		Use:   "show",
 		Short: "Show current configuration",
-		RunE: func(cmd *cobra.Command, args []string) error {
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			options, err := output.Resolve()
+			if err != nil {
+				return err
+			}
 			reader := config.NewReader()
 
 			servers, err := reader.ListMCPServers()
@@ -51,6 +58,9 @@ func newConfigShowCmd() *cobra.Command {
 				}
 			}
 
+			if options.Format != outputText {
+				return printDocument(cmd, options, map[string]int{fieldTotal: len(servers), statusEnabled: enabledCount, statusDisabled: len(servers) - enabledCount})
+			}
 			fmt.Printf("MCP Configuration Summary:\n")
 			fmt.Printf("  Total servers: %d\n", len(servers))
 			fmt.Printf("  Enabled: %d\n", enabledCount)
@@ -59,16 +69,27 @@ func newConfigShowCmd() *cobra.Command {
 			return nil
 		},
 	}
+	cli.AddOutputV2Flags(cmd, &output)
+	return cmd
 }
 
 func newConfigPathsCmd() *cobra.Command {
-	return &cobra.Command{
+	var output cli.OutputV2Flags
+	cmd := &cobra.Command{
 		Use:   "paths",
 		Short: "Show configuration file paths",
-		RunE: func(cmd *cobra.Command, args []string) error {
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			options, err := output.Resolve()
+			if err != nil {
+				return err
+			}
 			reader := config.NewReader()
 			paths := reader.GetConfigPaths()
 
+			if options.Format != outputText {
+				return printDocument(cmd, options, map[string][]string{"paths": paths})
+			}
 			fmt.Println("Configuration file paths:")
 			for _, p := range paths {
 				fmt.Printf("  %s\n", p)
@@ -77,6 +98,8 @@ func newConfigPathsCmd() *cobra.Command {
 			return nil
 		},
 	}
+	cli.AddOutputV2Flags(cmd, &output)
+	return cmd
 }
 
 // ExportConfig represents the export file format.
@@ -88,6 +111,7 @@ type ExportConfig struct {
 
 func newConfigExportCmd() *cobra.Command {
 	var outputFile string
+	var output cli.OutputV2Flags
 
 	cmd := &cobra.Command{
 		Use:   "export",
@@ -104,18 +128,24 @@ Examples:
   mcp-plugin config export
 
   # Export to file
-  mcp-plugin config export -o mcp-backup.json`,
+  mcp-plugin config export --output-file mcp-backup.json`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runConfigExport(outputFile)
+			options, err := output.Resolve()
+			if err != nil {
+				return err
+			}
+			return runConfigExport(cmd, outputFile, options)
 		},
 	}
 
-	cmd.Flags().StringVarP(&outputFile, "output", "o", "", "Output file (default: stdout)")
+	cmd.Flags().StringVar(&outputFile, "output-file", "", "Output file (default: stdout)")
+	cli.AddOutputV2Flags(cmd, &output)
+	cmd.Long += "\nWithout explicit output options, stdout carries the importable JSON when no file is selected. Explicit structured formats select a report without credentials."
 
 	return cmd
 }
 
-func runConfigExport(outputFile string) error {
+func runConfigExport(cmd *cobra.Command, outputFile string, options cli.OutputOptions) error {
 	writer := config.NewWriter()
 
 	servers, err := writer.ListMCPServersGlobal()
@@ -134,17 +164,20 @@ func runConfigExport(outputFile string) error {
 		return fmt.Errorf("failed to marshal config: %w", err)
 	}
 
+	if outputFile != "" {
+		if err := os.WriteFile(outputFile, output, exportFilePerm); err != nil {
+			return fmt.Errorf("failed to write file: %w", err)
+		}
+	}
+	if options.Format != outputText && explicitOutput(cmd) {
+		return printDocument(cmd, options, map[string]any{fieldTotal: len(servers), "output_file": outputFile})
+	}
 	if outputFile == "" {
-		fmt.Println(string(output))
-		return nil
+		_, err = fmt.Fprintln(cmd.OutOrStdout(), string(output))
+	} else {
+		_, err = fmt.Fprintf(cmd.OutOrStdout(), "✅ Exported %d servers to %s\n", len(servers), outputFile)
 	}
-
-	if err := os.WriteFile(outputFile, output, exportFilePerm); err != nil {
-		return fmt.Errorf("failed to write file: %w", err)
-	}
-
-	fmt.Printf("✅ Exported %d servers to %s\n", len(servers), outputFile)
-	return nil
+	return err
 }
 
 func newConfigImportCmd() *cobra.Command {
@@ -177,7 +210,7 @@ Examples:
 	cmd.Flags().BoolVar(&merge, "merge", false, "Merge with existing configuration (update existing servers)")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Show what would be imported without making changes")
 
-	return cmd
+	return textCommand(cmd)
 }
 
 func runConfigImport(inputFile string, merge, dryRun bool) error {

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gizzahub/gzh-cli-core/cli"
 	"github.com/gizzahub/gzh-cli-mcp-plugin/pkg/config"
 	"github.com/spf13/cobra"
 )
@@ -38,10 +39,11 @@ Examples:
 	cmd.AddCommand(newServerStatusCmd())
 	cmd.AddCommand(newServerInfoCmd())
 
-	return cmd
+	return textCommand(cmd)
 }
 
 func newServerStatusCmd() *cobra.Command {
+	var output cli.OutputV2Flags
 	var checkHealth bool
 
 	cmd := &cobra.Command{
@@ -68,16 +70,22 @@ Examples:
   # Check specific server
   mcp-plugin server status context7 --health`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runServerStatus(args, checkHealth)
+			options, err := output.Resolve()
+			if err != nil {
+				return err
+			}
+			return runServerStatus(cmd, options, args, checkHealth)
 		},
 	}
 
 	cmd.Flags().BoolVar(&checkHealth, "health", false, "Perform health checks (HTTP ping, command verification)")
 
+	cli.AddOutputV2Flags(cmd, &output)
 	return cmd
 }
 
 func newServerInfoCmd() *cobra.Command {
+	var output cli.OutputV2Flags
 	cmd := &cobra.Command{
 		Use:   "info <server>",
 		Short: "Show detailed server information",
@@ -95,14 +103,19 @@ Examples:
   mcp-plugin server info kubernetes`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runServerInfo(args[0])
+			options, err := output.Resolve()
+			if err != nil {
+				return err
+			}
+			return runServerInfo(cmd, options, args[0])
 		},
 	}
 
+	cli.AddOutputV2Flags(cmd, &output)
 	return cmd
 }
 
-func runServerStatus(args []string, checkHealth bool) error {
+func runServerStatus(cmd *cobra.Command, options cli.OutputOptions, args []string, checkHealth bool) error {
 	reader := config.NewReader()
 
 	servers, err := reader.ListMCPServers()
@@ -110,7 +123,7 @@ func runServerStatus(args []string, checkHealth bool) error {
 		return fmt.Errorf("failed to list servers: %w", err)
 	}
 
-	if len(servers) == 0 {
+	if len(servers) == 0 && len(args) == 0 && options.Format == outputText {
 		fmt.Println("No MCP servers configured.")
 		return nil
 	}
@@ -122,11 +135,16 @@ func runServerStatus(args []string, checkHealth bool) error {
 	}
 
 	var found bool
+	rows := make([]map[string]any, 0, len(servers))
 	for _, server := range servers {
 		if targetName != "" && server.Name != targetName {
 			continue
 		}
 		found = true
+		if options.Format != outputText {
+			rows = append(rows, serverReport(server, checkHealth, options.Summary))
+			continue
+		}
 
 		// Basic status
 		status := statusDisabled
@@ -151,10 +169,24 @@ func runServerStatus(args []string, checkHealth bool) error {
 		return fmt.Errorf("server '%s' not found", targetName)
 	}
 
+	if options.Format != outputText {
+		return printDocument(cmd, options, map[string]any{fieldTotal: len(rows), "servers": rows})
+	}
 	return nil
 }
 
-func runServerInfo(name string) error {
+func serverReport(server config.MCPServer, checkHealth, summary bool) map[string]any {
+	report := map[string]any{fieldName: server.Name, fieldType: server.Type, statusEnabled: server.Enabled}
+	if !summary {
+		report["source"] = server.Source
+	}
+	if checkHealth {
+		report["health"] = checkServerHealth(server)
+	}
+	return report
+}
+
+func runServerInfo(cmd *cobra.Command, options cli.OutputOptions, name string) error {
 	reader := config.NewReader()
 
 	servers, err := reader.ListMCPServers()
@@ -165,6 +197,9 @@ func runServerInfo(name string) error {
 	for _, server := range servers {
 		if server.Name != name {
 			continue
+		}
+		if options.Format != outputText {
+			return printDocument(cmd, options, serverReport(server, true, options.Summary))
 		}
 		printServerInfo(server)
 		return nil
@@ -254,7 +289,7 @@ func checkHTTPHealth(url string) string {
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, url, http.NoBody)
 	if err != nil {
-		return fmt.Sprintf("❌ Invalid URL: %v", err)
+		return "❌ Invalid URL"
 	}
 
 	client := &http.Client{Timeout: 5 * time.Second}
@@ -264,7 +299,7 @@ func checkHTTPHealth(url string) string {
 		req.Method = http.MethodGet
 		resp, err = client.Do(req)
 		if err != nil {
-			return fmt.Sprintf("❌ Unreachable: %v", err)
+			return "❌ Unreachable"
 		}
 	}
 	defer func() { _ = resp.Body.Close() }()

@@ -16,9 +16,16 @@ This file provides guidance to Claude Code when working with code in this reposi
 
 ---
 
-Use [the CI declaration](dva.yml) and `dva ci --list --json` to choose a gate.
+Use [the CI declaration](dva.yml) and `dva ci --list` to choose a gate.
 Follow `quality:verification-workflow` for evidence. The optional `dva ci context`
 profile requires CE and checks resolved documentation references locally.
+
+## CLI output policy
+
+Declare each new command with the core v2 API and keep the actual command tree
+covered by `TestOutputPolicy` in the GitHub test profile. Follow the [output contract](docs/cli-output.md)
+for format selection, safe projections and export behavior. Use `--output-file`
+for export destinations and `--details` for detailed validation results.
 
 ## Quick Start (30s scan)
 

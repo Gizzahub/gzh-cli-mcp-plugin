@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/gizzahub/gzh-cli-core/cli"
 	"github.com/gizzahub/gzh-cli-mcp-plugin/pkg/infrastructure/npm"
 	"github.com/spf13/cobra"
 )
@@ -14,6 +15,7 @@ import (
 func newSearchCmd() *cobra.Command {
 	var limit int
 
+	var output cli.OutputV2Flags
 	cmd := &cobra.Command{
 		Use:   "search <query>",
 		Short: "Search for MCP packages on npm",
@@ -33,25 +35,45 @@ Examples:
   mcp-plugin search postgres --limit 5`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runSearch(args[0], limit)
+			options, err := output.Resolve()
+			if err != nil {
+				return err
+			}
+			return runSearch(cmd, options, args[0], limit)
 		},
 	}
 
 	cmd.Flags().IntVarP(&limit, "limit", "l", 10, "Maximum number of results")
 
+	cli.AddOutputV2Flags(cmd, &output)
 	return cmd
 }
 
-func runSearch(query string, limit int) error {
+func runSearch(cmd *cobra.Command, options cli.OutputOptions, query string, limit int) error {
 	client := npm.NewClient()
 
-	fmt.Printf("Searching npm for MCP packages matching '%s'...\n\n", query)
+	if options.Format == outputText {
+		fmt.Printf("Searching npm for MCP packages matching '%s'...\n\n", query)
+	}
 
 	results, err := client.Search(query, limit)
 	if err != nil {
 		return fmt.Errorf("search failed: %w", err)
 	}
 
+	if options.Format != outputText {
+		rows := make([]map[string]any, 0, len(results.Objects))
+		for _, obj := range results.Objects {
+			row := map[string]any{fieldName: obj.Package.Name, fieldVersion: obj.Package.Version, "score": obj.Score.Final}
+			if !options.Summary {
+				row["description"] = obj.Package.Description
+				row["quality"] = obj.Score.Detail.Quality
+				row["popularity"] = obj.Score.Detail.Popularity
+			}
+			rows = append(rows, row)
+		}
+		return printDocument(cmd, options, map[string]any{fieldTotal: results.Total, "packages": rows})
+	}
 	if len(results.Objects) == 0 {
 		fmt.Println("No packages found.")
 		return nil

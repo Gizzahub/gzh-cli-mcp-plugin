@@ -26,7 +26,7 @@ Use "mcp-plugin list" to see available plugins.`,
 		RunE: runDisable,
 	}
 
-	return cmd
+	return textCommand(cmd)
 }
 
 func runDisable(cmd *cobra.Command, args []string) error {

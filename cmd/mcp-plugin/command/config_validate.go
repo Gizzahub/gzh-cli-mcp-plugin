@@ -12,12 +12,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gizzahub/gzh-cli-core/cli"
 	"github.com/gizzahub/gzh-cli-mcp-plugin/pkg/config"
 	"github.com/spf13/cobra"
 )
 
 func newConfigValidateCmd() *cobra.Command {
 	var verbose bool
+	var output cli.OutputV2Flags
 
 	cmd := &cobra.Command{
 		Use:   "validate",
@@ -35,14 +37,19 @@ Examples:
   mcp-plugin config validate
 
   # Verbose validation with details
-  mcp-plugin config validate --verbose`,
+  mcp-plugin config validate --details`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runConfigValidate(verbose)
+			options, err := output.Resolve()
+			if err != nil {
+				return err
+			}
+			return runConfigValidate(cmd, options, verbose)
 		},
 	}
 
-	cmd.Flags().BoolVarP(&verbose, "verbose", "v", false, "Show detailed validation results")
+	cmd.Flags().BoolVar(&verbose, "details", false, "Show detailed validation results")
 
+	cli.AddOutputV2Flags(cmd, &output)
 	return cmd
 }
 
@@ -50,11 +57,11 @@ Examples:
 type ValidationResult struct {
 	Server  string
 	Check   string
-	Status  string // "pass", "warn", "fail"
+	Status  string // checkStatusPass, "warn", "fail"
 	Message string
 }
 
-func runConfigValidate(verbose bool) error {
+func runConfigValidate(cmd *cobra.Command, options cli.OutputOptions, verbose bool) error {
 	reader := config.NewReader()
 
 	servers, err := reader.ListMCPServers()
@@ -62,21 +69,36 @@ func runConfigValidate(verbose bool) error {
 		return fmt.Errorf("failed to read servers: %w", err)
 	}
 
-	if len(servers) == 0 {
+	if len(servers) == 0 && options.Format == outputText {
 		fmt.Println("No MCP servers configured.")
 		return nil
 	}
 
 	results, passCount, warnCount, failCount := validateAllServers(servers)
 
-	if verbose {
-		printValidationResults(results)
-	}
+	if options.Format != outputText {
+		report := map[string]any{fieldTotal: len(servers), checkStatusPass: passCount, "warnings": warnCount, "failures": failCount}
+		checks := make([]map[string]string, 0, len(results))
+		for _, result := range results {
+			if options.Summary && result.Status == checkStatusPass {
+				continue
+			}
+			checks = append(checks, map[string]string{"server": result.Server, "check": result.Check, "status": result.Status})
+		}
+		report["checks"] = checks
+		if err := printDocument(cmd, options, report); err != nil {
+			return err
+		}
+	} else {
+		if verbose {
+			printValidationResults(results)
+		}
 
-	fmt.Printf("Validation Summary: %d servers checked\n", len(servers))
-	fmt.Printf("  ✅ Pass: %d\n", passCount)
-	fmt.Printf("  ⚠️  Warnings: %d\n", warnCount)
-	fmt.Printf("  ❌ Failures: %d\n", failCount)
+		fmt.Printf("Validation Summary: %d servers checked\n", len(servers))
+		fmt.Printf("  ✅ Pass: %d\n", passCount)
+		fmt.Printf("  ⚠️  Warnings: %d\n", warnCount)
+		fmt.Printf("  ❌ Failures: %d\n", failCount)
+	}
 
 	if failCount > 0 {
 		return fmt.Errorf("validation failed with %d errors", failCount)
@@ -114,7 +136,7 @@ func validateOneServer(server config.MCPServer) (results []ValidationResult, pas
 	if server.Type == "" {
 		results = append(results, ValidationResult{
 			Server:  server.Name,
-			Check:   "type",
+			Check:   fieldType,
 			Status:  checkStatusWarn,
 			Message: "Server type not specified (inferred)",
 		})

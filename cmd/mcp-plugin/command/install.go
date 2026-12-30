@@ -56,7 +56,7 @@ Examples:
 	cmd.Flags().StringVar(&installCommand, "command", "", "Custom command (e.g., node, python)")
 	cmd.Flags().StringSliceVar(&installArgs, "args", nil, "Custom command arguments")
 
-	return cmd
+	return textCommand(cmd)
 }
 
 func runInstall(cmd *cobra.Command, args []string) error {
